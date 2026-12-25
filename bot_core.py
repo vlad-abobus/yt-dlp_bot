@@ -58,11 +58,11 @@ MAX_FILE_SIZE_MB = float(os.getenv("MAX_FILE_SIZE_MB", "49"))
 MAX_FILE_BYTES = int(MAX_FILE_SIZE_MB * 1024 * 1024)
 LOCAL_BOT_API_URL = os.getenv("LOCAL_BOT_API_URL", "").strip()
 TELEGRAM_REQUEST_TIMEOUT = float(os.getenv("TELEGRAM_REQUEST_TIMEOUT", "180"))
-GROUP_ALLOW_PLAIN_LINKS = os.getenv("GROUP_ALLOW_PLAIN_LINKS", "").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
+GROUP_ALLOW_PLAIN_LINKS = os.getenv("GROUP_ALLOW_PLAIN_LINKS", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
 }
 
 ALLOWED_USERS: set[int] = {
