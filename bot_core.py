@@ -347,6 +347,15 @@ _cookie_file_cache: str | None = None
 _cookie_raw_cache: str | None = None
 
 
+def _normalize_cookie_data(data: bytes) -> bytes:
+    """Убирает BOM и приводит переводы строк к LF: yt-dlp чувствителен к CRLF."""
+    text = data.decode("utf-8-sig", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return text.encode("utf-8")
+
+
 def prepare_cookies_file() -> str | None:
     """Опциональные cookies для YouTube: base64 от cookies.txt в YTDLP_COOKIES_B64."""
     global _cookie_file_cache, _cookie_raw_cache
@@ -365,7 +374,7 @@ def prepare_cookies_file() -> str | None:
         if raw == _cookie_raw_cache:
             return _cookie_file_cache
         try:
-            data = base64.b64decode(raw, validate=False)
+            data = _normalize_cookie_data(base64.b64decode(raw, validate=False))
             digest = hashlib.sha256(data).hexdigest()[:16]
             path = _CACHE_DIR / f"cookies_{digest}.txt"
             if not path.exists():
@@ -416,6 +425,58 @@ def build_base_ydl_opts() -> dict[str, Any]:
         opts["cookiefile"] = cookie_file
 
     return opts
+
+
+def is_youtube_bot_check_error(error: object) -> bool:
+    """YouTube требует вход: «Sign in to confirm you're not a bot»."""
+    text = str(error).lower()
+    return (
+        "sign in to confirm" in text
+        or "confirm you're not a bot" in text
+        or "confirm you’re not a bot" in text
+    )
+
+
+def is_youtube_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return (
+        host == "youtu.be"
+        or host.endswith("youtube.com")
+        or host.endswith("youtube-nocookie.com")
+    )
+
+
+def youtube_block_help_text() -> str:
+    cookie_configured = bool(
+        os.getenv("YTDLP_COOKIES_B64", "").strip()
+        or os.getenv("YTDLP_COOKIES_FILE", "").strip()
+    )
+    proxy_configured = bool(os.getenv("YTDLP_PROXY", "").strip())
+
+    if cookie_configured or proxy_configured:
+        hints: list[str] = []
+        if cookie_configured:
+            hints.append(
+                "обнови cookies YouTube (<code>YTDLP_COOKIES_B64</code>) — они могли устареть"
+            )
+        if proxy_configured:
+            hints.append(
+                "проверь прокси (<code>YTDLP_PROXY</code>) — он тоже может быть заблокирован"
+            )
+        return (
+            "YouTube отклонил запрос: «Sign in to confirm you're not a bot».\n"
+            "Похоже, текущий обход не сработал: "
+            + " или ".join(hints)
+            + ". Нужны свежие cookies или резидентный прокси."
+        )
+
+    return (
+        "YouTube не пускает запросы с IP-адреса Vercel (дата-центр): "
+        "«Sign in to confirm you're not a bot».\n"
+        "Чтобы это исправить, добавь в переменные Vercel cookies YouTube "
+        "(<code>YTDLP_COOKIES_B64</code>) или резидентный прокси "
+        "(<code>YTDLP_PROXY</code>)."
+    )
 
 
 def estimate_heights(info: dict[str, Any]) -> dict[int, int]:
@@ -607,9 +668,12 @@ async def start_link_flow(message: Message, url: str) -> None:
         return
     except DownloadError as e:
         logger.warning("Metadata error for %s: %s", url, e)
-        await status_msg.edit_text(
-            "❌ Не удалось прочитать видео (возможно, ссылка не поддерживается или ролик закрыт)."
-        )
+        if is_youtube_bot_check_error(e):
+            await status_msg.edit_text("⚠️ " + youtube_block_help_text())
+        else:
+            await status_msg.edit_text(
+                "❌ Не удалось прочитать видео (возможно, ссылка не поддерживается или ролик закрыт)."
+            )
         return
     except Exception:  # noqa: BLE001
         logger.exception("Unexpected error fetching metadata for %s", url)
@@ -857,9 +921,19 @@ async def handle_download_choice(callback: CallbackQuery, bot: Bot) -> None:
 
         except DownloadError as e:
             logger.warning("Download error for %s: %s", url, e)
-            await safe_edit(
-                "❌ Не удалось скачать этот формат. Попробуй другое качество или проверь ссылку."
-            )
+            if is_youtube_bot_check_error(e):
+                await safe_edit("⚠️ " + youtube_block_help_text())
+            elif is_youtube_url(url) and "403" in str(e):
+                await safe_edit(
+                    "⚠️ YouTube отклонил загрузку файла (HTTP 403). "
+                    "Обычно это значит, что IP Vercel заблокирован или cookies не подходят — "
+                    "нужны свежие cookies (<code>YTDLP_COOKIES_B64</code>) или резидентный прокси "
+                    "(<code>YTDLP_PROXY</code>)."
+                )
+            else:
+                await safe_edit(
+                    "❌ Не удалось скачать этот формат. Попробуй другое качество или проверь ссылку."
+                )
         except TelegramAPIError as e:
             error_text = str(e).lower()
             if (

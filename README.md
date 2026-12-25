@@ -24,10 +24,10 @@
   Оно принимает апдейты Telegram на `/api/webhook`, устанавливает вебхук и меню команд
   через `/api/setup`, а на `/` отдаёт страницу статуса. Настройки — в `vercel.json`.
 
-## Важно для групп (точка)
+## Важно для групп
 
 Telegram по умолчанию не отдаёт ботам обычные сообщения в группах (Privacy Mode).
-Чтобы бот видел сообщения с точкой, сделайте одно из двух:
+Чтобы бот видел сообщения с точкой или обычные ссылки, сделайте одно из двух:
 
 1. В @BotFather: `/setprivacy` → выберите бота → **Disable**. Затем пере-добавьте бота в
    группу (или выйдите и зайдите заново), если он уже был в группе.
@@ -76,8 +76,8 @@ python bot.py
    | `SETUP_KEY` | нет | Ключ для защиты `/api/setup?key=...` |
    | `GROUP_ALLOW_PLAIN_LINKS` | нет | Реагировать в группах на обычные ссылки без точки; по умолчанию `1`, укажите `0` чтобы отключить |
    | `TELEGRAM_WEBHOOK_SECRET` | нет | Свой секрет вебхука; если пусто — генерируется автоматически из `BOT_TOKEN` |
-   | `YTDLP_PROXY` | нет | Прокси для yt-dlp |
-   | `YTDLP_COOKIES_B64` | нет | `base64` от `cookies.txt` для YouTube (если YouTube блокирует IP Vercel) |
+   | `YTDLP_PROXY` | нет | Резидентный прокси для yt-dlp; обычные датацентровые прокси YouTube тоже блокирует |
+   | `YTDLP_COOKIES_B64` | нет | `base64` от `cookies.txt` (Netscape) для YouTube (см. раздел ниже) |
 
 4. Нажмите **Deploy**.
 5. После деплоя один раз откройте в браузере:
@@ -110,6 +110,44 @@ vercel --prod
 
 Полный список с комментариями — в `.env.example`.
 
+## YouTube: «Sign in to confirm you're not a bot»
+
+YouTube блокирует анонимные запросы с IP-адресов дата-центров, включая Vercel:
+
+```text
+ERROR: [youtube] ...: Sign in to confirm you're not a bot.
+Use --cookies-from-browser or --cookies for the authentication.
+```
+
+Это ограничение YouTube, а не ошибка кода. Перебор `player_client` (проверено 10 клиентов
+yt-dlp 2026.12.12) и смена региона Vercel (`fra1`, `iad1`) не помогают; PO-token провайдеры
+(bgutil) IP-блокировку тоже не снимают. Бот покажет эту причину в Telegram, если YouTube
+откажет.
+
+Рабочие варианты:
+
+1. **Cookies YouTube** — переменная `YTDLP_COOKIES_B64`.
+   - Используйте **отдельный (не основной) Google-аккаунт**: YouTube может заблокировать
+     аккаунт за автоматические запросы с сервера.
+   - Откройте окно инкогнито, войдите в YouTube, перейдите на
+     `https://www.youtube.com/robots.txt`, экспортируйте cookies для `youtube.com` в формате
+     Netscape (`cookies.txt`) и закройте окно.
+   - Добавьте cookies как секрет Vercel (PowerShell):
+
+     ```powershell
+     $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("cookies.txt"))
+     vercel env add YTDLP_COOKIES_B64 --environment production --sensitive --value $b64 --yes
+     # если переменная уже есть — добавьте флаг --force
+     vercel --prod --yes
+     ```
+
+   - Cookies со временем устаревают (иногда за часы/дни) — их нужно обновлять.
+2. **Резидентный прокси** — переменная `YTDLP_PROXY` вида
+   `http://user:pass@host:port`. Датацентровые прокси и обычные VPN, скорее всего, тоже
+   заблокированы. Через прокси идёт весь трафик видео.
+3. **Запуск на домашнем компьютере** — `python bot.py` (long polling). С домашнего IP YouTube
+   обычно работает без cookies и прокси, но компьютер должен быть включён.
+
 ## Ограничения Vercel (Hobby)
 
 - Один запуск функции — до **300 секунд** (`maxDuration: 300` в `vercel.json`).
@@ -123,8 +161,7 @@ vercel --prod
   (бот сообщит об этом). Для больших файлов нужен свой `telegram-bot-api` сервер
   в `LOCAL_BOT_API_URL` (там лимит до 2000 МБ).
 - YouTube может блокировать IP дата-центров («Sign in to confirm you're not a bot» / 403).
-  В этом случае помогает `YTDLP_COOKIES_B64` (cookies из браузера в формате Netscape,
-  закодированные в base64) или `YTDLP_PROXY`. Это ограничение YouTube, а не кода.
+  Что делать — см. раздел [«YouTube: Sign in to confirm you're not a bot»](#youtube-sign-in-to-confirm-youre-not-a-bot).
 - Первый запрос после простоя может быть чуть медленнее (холодный старт), дальше функция
   остаётся тёплой какое-то время.
 
