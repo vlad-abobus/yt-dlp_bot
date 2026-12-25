@@ -1,7 +1,7 @@
 """Локальный запуск бота через long polling.
 
-На Vercel используется вебхук (api/webhook.py), этот файл нужен для запуска
-на компьютере/сервере: `python bot.py`.
+На Vercel используется вебхук (app.py, FastAPI-приложение), этот файл нужен
+для запуска на компьютере/сервере: `python bot.py`.
 """
 from __future__ import annotations
 

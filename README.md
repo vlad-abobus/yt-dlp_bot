@@ -19,8 +19,9 @@
 - **Кнопки работают без базы данных:** ссылка хранится в самом сообщении (скрытый HTML-якорь
   «🔗 Источник»), поэтому выбранное качество работает даже после перезапуска/нового инстанса
   Vercel.
-- **Vercel:** добавлены `api/webhook.py` (приём апдейтов Telegram), `api/setup.py`
-  (установка вебхука и меню команд), `vercel.json`.
+- **Vercel:** единое FastAPI-приложение `app.py` — стандартный Python-entrypoint Vercel.
+  Оно принимает апдейты Telegram на `/api/webhook`, устанавливает вебхук и меню команд
+  через `/api/setup`, а на `/` отдаёт страницу статуса. Настройки — в `vercel.json`.
 
 ## Важно для групп (точка)
 
@@ -58,7 +59,12 @@ python bot.py
 
 1. Залейте проект в репозиторий GitHub. Файл `.env` уже в `.gitignore` — **не коммитьте токен**.
 2. В [vercel.com/new](https://vercel.com/new) импортируйте репозиторий.
-   Framework Preset: **Other**, Root Directory — корень проекта.
+   Framework Preset: **FastAPI** (определяется автоматически по `fastapi` в
+   `requirements.txt`, а также закреплён в `vercel.json`), Root Directory — корень проекта.
+   Если проект уже был создан раньше с пресетом «Other»/«Python» и сборка падала с
+   `PYTHON_ENTRYPOINT_NOT_FOUND`, достаточно запушить эту версию: `vercel.json`
+   переопределяет пресет. При желании можно вручную выбрать **FastAPI** в
+   Project Settings → Build and Deployment → Framework Preset.
 3. В **Environment Variables** добавьте:
 
    | Переменная | Обязательна | Описание |
@@ -85,7 +91,7 @@ python bot.py
 > Если позже поменяли домен или пересоздали проект — снова откройте `/api/setup`.
 > Если бот не отвечает, проверьте, что Deployment Protection в Vercel не закрывает
 > `/api/*` (Production deployment должен быть публичным), и посмотрите логи функции
-> `api/webhook` в Vercel → Logs.
+> `app.py` в Vercel → Logs.
 
 ### Через Vercel CLI
 
@@ -123,7 +129,7 @@ vercel --prod
 
 - `bot_core.py` — вся логика бота (хендлеры, yt-dlp, кнопки, поиск ffmpeg/deno).
 - `bot.py` — локальный запуск через polling.
-- `api/webhook.py` — Vercel-функция приёма вебхука Telegram.
-- `api/setup.py` — Vercel-функция установки вебхука (`/api/setup`) и меню команд.
-- `vercel.json` — настройки функций Vercel.
+- `app.py` — единое FastAPI-приложение для Vercel (entrypoint `app`): `/`, `/api/webhook`, `/api/setup`.
+- `vercel.json` — настройки Vercel: `"framework": "fastapi"`, `maxDuration: 300`, исключения файлов.
+- `requirements.txt` — зависимости для Vercel и локального запуска (`fastapi`, `aiogram`, `yt-dlp`, …).
 - `.env.example` — пример переменных окружения.

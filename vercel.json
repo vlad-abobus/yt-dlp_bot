@@ -1,12 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
   "functions": {
-    "api/webhook.py": {
+    "app.py": {
       "maxDuration": 300,
-      "excludeFiles": "{.env,.env.local,*.md,bot.py,2.8,tests/**,__pycache__/**,**/*.pyc}"
-    },
-    "api/setup.py": {
-      "maxDuration": 30,
       "excludeFiles": "{.env,.env.local,*.md,bot.py,2.8,tests/**,__pycache__/**,**/*.pyc}"
     }
   }
