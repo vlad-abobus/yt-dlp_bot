@@ -1,0 +1,9 @@
+.env
+.env.local
+.venv/
+venv/
+__pycache__/
+*.pyc
+bot.py
+2.8
+README.md

@@ -1,0 +1,4 @@
+aiogram>=3.26.0
+yt-dlp[default,deno]>=2026.12.12
+python-dotenv
+imageio-ffmpeg==0.6.0
