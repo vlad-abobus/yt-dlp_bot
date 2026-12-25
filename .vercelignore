@@ -7,3 +7,5 @@ __pycache__/
 bot.py
 2.8
 README.md
+cookies*.txt
+cookies*.json

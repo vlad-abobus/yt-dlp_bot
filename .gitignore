@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 .vercel
 2.8
+cookies*.txt
+cookies*.json
