@@ -29,7 +29,11 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ChatAction, ParseMode
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramEntityTooLarge,
+)
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     BotCommand,
@@ -54,8 +58,6 @@ def require_bot_token() -> str:
     return BOT_TOKEN
 
 
-MAX_FILE_SIZE_MB = float(os.getenv("MAX_FILE_SIZE_MB", "49"))
-MAX_FILE_BYTES = int(MAX_FILE_SIZE_MB * 1024 * 1024)
 LOCAL_BOT_API_URL = os.getenv("LOCAL_BOT_API_URL", "").strip()
 TELEGRAM_REQUEST_TIMEOUT = float(os.getenv("TELEGRAM_REQUEST_TIMEOUT", "180"))
 GROUP_ALLOW_PLAIN_LINKS = os.getenv("GROUP_ALLOW_PLAIN_LINKS", "1").strip().lower() not in {
@@ -115,10 +117,6 @@ try:
     os.environ.setdefault("DENO_DIR", str(_CACHE_DIR / "deno"))
 except OSError:
     pass
-
-
-class FileTooLargeError(Exception):
-    """Выбрасывается, если скачиваемый файл превышает лимит."""
 
 
 @dataclass
@@ -492,8 +490,7 @@ def build_keyboard(item: CachedVideo) -> InlineKeyboardMarkup:
     if item.heights:
         for height, est_size in item.heights.items():
             size_str = format_size(est_size)
-            warn = " ⚠️" if est_size > MAX_FILE_BYTES else ""
-            label = f"🎬 {height}p" + (f" ({size_str})" if size_str else "") + warn
+            label = f"🎬 {height}p" + (f" ({size_str})" if size_str else "")
             buttons.append(
                 InlineKeyboardButton(text=label, callback_data=f"dl:{height}")
             )
@@ -634,12 +631,11 @@ async def cmd_start(message: Message) -> None:
 
     await message.answer(
         "Пришли ссылку на видео — подберу доступное качество или вытащу звук в MP3.\n\n"
-        "<b>В группе</b> отправь ссылку с точкой в начале, например:\n"
-        "<code>. https://youtu.be/...</code> или <code>.dl https://youtu.be/...</code>\n"
-        "Также работают <code>/dl@имя_бота ссылка</code> и упоминание бота.\n"
-        "Чтобы работала точка, у бота должен быть выключен Privacy Mode "
-        "(или он должен быть админом группы).\n\n"
-        f"Текущий лимит файла: <b>{MAX_FILE_SIZE_MB:g} МБ</b>."
+        "<b>В группе</b> просто отправь ссылку на видео.\n"
+        "Также работают <code>. https://youtu.be/...</code>, "
+        "<code>/dl@имя_бота ссылка</code> и упоминание бота.\n"
+        "Чтобы бот видел обычные сообщения в группе, у него должен быть выключен "
+        "Privacy Mode (или он должен быть админом группы)."
     )
 
 
@@ -785,9 +781,6 @@ async def handle_download_choice(callback: CallbackQuery, bot: Bot) -> None:
         status = d.get("status")
         downloaded = int(d.get("downloaded_bytes") or 0)
 
-        if downloaded > int(MAX_FILE_BYTES * 1.2):
-            raise FileTooLargeError()
-
         if status == "downloading":
             now = time.monotonic()
             if now - last_update[0] < PROGRESS_INTERVAL_SECONDS:
@@ -821,15 +814,6 @@ async def handle_download_choice(callback: CallbackQuery, bot: Bot) -> None:
                 )
 
                 size_bytes = filepath.stat().st_size
-                if size_bytes > MAX_FILE_BYTES:
-                    mb = size_bytes / (1024 * 1024)
-                    await safe_edit(
-                        f"⚠️ Файл получился <b>{mb:.1f} МБ</b>, что больше лимита "
-                        f"<b>{MAX_FILE_SIZE_MB:g} МБ</b>.\n"
-                        "Попробуй выбрать качество пониже или MP3."
-                    )
-                    return
-
                 title = (info.get("title") or "Без названия").strip()
                 uploader = (info.get("uploader") or info.get("channel") or "").strip() or None
                 duration = int(info["duration"]) if info.get("duration") else None
@@ -871,16 +855,29 @@ async def handle_download_choice(callback: CallbackQuery, bot: Bot) -> None:
                 except TelegramBadRequest:
                     pass
 
-        except FileTooLargeError:
-            await safe_edit(
-                f"⚠️ Файл превышает лимит <b>{MAX_FILE_SIZE_MB:g} МБ</b>. "
-                "Выбери разрешение пониже или аудио."
-            )
         except DownloadError as e:
             logger.warning("Download error for %s: %s", url, e)
             await safe_edit(
                 "❌ Не удалось скачать этот формат. Попробуй другое качество или проверь ссылку."
             )
+        except TelegramAPIError as e:
+            error_text = str(e).lower()
+            if (
+                isinstance(e, TelegramEntityTooLarge)
+                or "too large" in error_text
+                or "too big" in error_text
+            ):
+                await safe_edit(
+                    "⚠️ Файл скачан, но Telegram не принял его: для облачного Bot API "
+                    "действует лимит около 50 МБ.\n"
+                    "Для больших файлов нужен свой сервер <code>telegram-bot-api</code> "
+                    "(переменная <code>LOCAL_BOT_API_URL</code>)."
+                )
+            else:
+                logger.warning("Telegram API error for %s: %s", url, e)
+                await safe_edit(
+                    "❌ Telegram отклонил отправку файла. Попробуй другое качество или MP3."
+                )
         except Exception:  # noqa: BLE001
             logger.exception("Unexpected error downloading %s", url)
             await safe_edit("❌ Ошибка при скачивании или отправке файла.")
